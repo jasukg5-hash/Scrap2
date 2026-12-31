@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>TG Multi-Account Scraper</title>
+<style>
+  body { font-family: sans-serif; background: #0f0f0f; color: #eee; margin: 0; padding: 10px; }
+  .card { background: #1c1c1c; border: 1px solid #333; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  input, select, button { padding: 9px 10px; border-radius: 7px; border: 1px solid #444; background: #262626; color: #fff; font-size: 14px; }
+  input, select { flex: 1; min-width: 120px; }
+  button { cursor: pointer; font-weight: bold; }
+  .primary { background: #ff9800; color: #000; border: none; }
+  .green { background: #4caf50; color: #fff; border: none; }
+  .red { background: #e53935; color: #fff; border: none; }
+  .hidden { display: none !important; }
+  .status { color: #ffd54f; font-size: 13px; margin-top: 6px; word-break: break-word; }
+  .groups-box { max-height: 190px; overflow-y: auto; background: #121212; border: 1px solid #333; border-radius: 8px; padding: 6px; }
+  .grp-row { display: flex; align-items: center; gap: 8px; padding: 4px 2px; border-bottom: 1px solid #202020; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+  .tab { background: #181818; color: #ff9800; border: 1px solid #ff9800; font-size: 13px; }
+  .tab.active { background: #ff9800; color: #000; }
+  .user-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin: 6px 0; background: #222; border: 2px solid #ff9800; border-radius: 8px; color: #ff9800; text-decoration: none; font-weight: bold; }
+  .user-btn.premium { border-color: #b388ff; color: #e1bee7; }
+  .user-btn.clicked { opacity: 0.35; filter: grayscale(1); }
+  .user-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .save-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid #2b2b2b; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<div id="lock_gate" class="card">
+  <h3>Enter App Password</h3>
+  <div class="row">
+    <input type="password" id="gate_pass" placeholder="Password">
+    <button class="primary" onclick="unlockApp()">Unlock</button>
+  </div>
+  <div id="gate_status" class="status"></div>
+</div>
+
+<div id="app_shell" class="hidden">
+  <div class="card">
+    <div class="row" style="justify-content:space-between;">
+      <b>TG Multi-Account Scraper</b>
+      <button onclick="togglePanel('sec_security')">Password Settings</button>
+      <button onclick="togglePanel('sec_accounts')">Accounts</button>
+      <button onclick="togglePanel('sec_saves')">Saved Archives</button>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div id="sec_security" class="card hidden">
+    <h4>Password Lock Settings</h4>
+    <div class="row">
+      <input type="password" id="cur_pass" placeholder="Current password (if enabled)">
+      <input type="password" id="new_pass" placeholder="New password (if enabling)">
+      <label><input type="checkbox" id="pass_enabled" checked> Enable Password</label>
+      <button class="primary" onclick="updatePassword()">Save Password Setting</button>
+    </div>
+  </div>
+
+  <div id="sec_accounts" class="card hidden">
+    <h4>Telegram Accounts</h4>
+    <div class="row">
+      <select id="acc_select"></select>
+      <button class="red" onclick="logoutSelectedAccount()">Logout Selected</button>
+    </div>
+    <hr style="border-color:#333;">
+    <b>Add via OTP (No Termux)</b>
+    <div class="row">
+      <input id="otp_label" placeholder="Label">
+      <input id="otp_api_id" type="number" placeholder="API ID">
+      <input id="otp_api_hash" placeholder="API Hash">
+      <input id="otp_phone" placeholder="+996...">
+      <button class="green" onclick="sendOtp()">Send Code</button>
+    </div>
+    <div id="otp_step2" class="row hidden">
+      <input id="otp_code" placeholder="Login code">
+      <input id="otp_2fa" type="password" placeholder="2FA password (optional)">
+      <button class="primary" onclick="confirmOtp()">Sign In</button>
+    </div>
+    <hr style="border-color:#333;">
+    <b>Add via StringSession</b>
+    <div class="row">
+      <input id="str_label" placeholder="Label">
+      <input id="str_api_id" type="number" placeholder="API ID">
+      <input id="str_api_hash" placeholder="API Hash">
+      <input id="str_session" placeholder="StringSession">
+      <button class="primary" onclick="addSessionAccount()">Save Account</button>
+    </div>
+  </div>
+
+  <div id="sec_saves" class="card hidden">
+    <h4>Saved Scraped Lists (Persistent)</h4>
+    <div id="saves_list"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button onclick="loadGroups()">Load Groups</button>
+      <input type="number" id="days_input" value="2" min="1" max="30" style="width:76px;">
+      <input id="save_name" placeholder="Archive name (optional)">
+      <button class="primary" onclick="runScrape()">Scrape Selected</button>
+    </div>
+    <div class="row">
+      <select id="exclude_group_select">
+        <option value="">Exclude group members: None</option>
+      </select>
+      <label><input type="checkbox" id="scrape_exclude_missing" checked> Scrape exclude group if not cached</label>
+    </div>
+    <div id="groups_box" class="groups-box hidden"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <input id="msg_input" placeholder="Add outreach message">
+      <button class="green" onclick="addMessage()">+ Add</button>
+      <label><input type="checkbox" id="auto_rotate" checked> Auto-Rotate</label>
+    </div>
+    <div id="msgs_list" class="row"></div>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('all', this)">All (<span id="c_all">0</span>)</button>
+      <button class="tab" onclick="switchTab('premium', this)">Premium (<span id="c_premium">0</span>)</button>
+      <button class="tab" onclick="switchTab('usernames', this)">Usernames (<span id="c_usernames">0</span>)</button>
+      <button class="tab" onclick="switchTab('ids_only', this)">IDs Only (<span id="c_ids_only">0</span>)</button>
+      <button class="tab" onclick="switchTab('shortlist', this)">Shortlist (<span id="c_shortlist">0</span>)</button>
+    </div>
+    <div class="row">
+      <button class="primary" onclick="downloadCurrentHtml()">Download HTML</button>
+      <button class="green" onclick="saveShortlistAsNewArchive()">Save Shortlist as File</button>
+      <button class="red" onclick="removeFilteredUsers()">Remove Filtered / Clicked</button>
+    </div>
+    <div id="users_list"></div>
+  </div>
+</div>
+
+<script>
+let token = localStorage.getItem("tg_app_token") || "";
+let pendingLoginId = "";
+let currentSaveId = "";
+let currentSections = { all: [], premium: [], usernames: [], ids_only: [], shortlist: [] };
+let shortlistIds = new Set();
+let activeTab = "all";
+let messages = JSON.parse(localStorage.getItem("tg_msgs") || '["heyy dear","hello buddy","hii brother","Hey! Saw you in the group, how are you?"]');
+
+function authHeaders() {
+  return { "Content-Type": "application/json", "Authorization": "Bearer " + token };
+}
+
+function togglePanel(id) {
+  document.getElementById(id).classList.toggle("hidden");
+  if (id === "sec_saves") loadSaves();
+}
+
+async function initAuth() {
+  const res = await fetch("/api/auth/status", { headers: { "Authorization": "Bearer " + token } });
+  const data = await res.json();
+  document.getElementById("pass_enabled").checked = !!data.password_enabled;
+  if (!data.password_enabled || data.authenticated) {
+    showApp();
+  }
+}
+
+async function unlockApp() {
+  const password = document.getElementById("gate_pass").value;
+  const res = await fetch("/api/auth/unlock", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    document.getElementById("gate_status").innerText = data.detail || "Invalid password";
+    return;
+  }
+  token = data.token;
+  localStorage.setItem("tg_app_token", token);
+  showApp();
+}
+
+async function showApp() {
+  document.getElementById("lock_gate").classList.add("hidden");
+  document.getElementById("app_shell").classList.remove("hidden");
+  renderMessages();
+  await loadAccounts();
+  await loadSaves();
+}
+
+async function updatePassword() {
+  const res = await fetch("/api/auth/update", {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      enabled: document.getElementById("pass_enabled").checked,
+      current_password: document.getElementById("cur_pass").value,
+      new_password: document.getElementById("new_pass").value
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) return setStatus(data.detail || "Password update failed");
+  token = data.token;
+  localStorage.setItem("tg_app_token", token);
+  setStatus(data.password_enabled ? "Password updated." : "Password protection disabled.");
+}
+
+async function loadAccounts() {
+  const res = await fetch("/api/accounts", { headers: authHeaders() });
+  const data = await res.json();
+  const sel = document.getElementById("acc_select");
+  sel.innerHTML = data.accounts.map(a => `<option value="${a.id}">${a.label}</option>`).join("");
+}
+
+async function sendOtp() {
+  const res = await fetch("/api/accounts/send-code", {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      label: document.getElementById("otp_label").value,
+      api_id: Number(document.getElementById("otp_api_id").value),
+      api_hash: document.getElementById("otp_api_hash").value,
+      phone: document.getElementById("otp_phone").value
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) return setStatus(data.detail || "Failed to send code");
+  pendingLoginId = data.login_id;
+  document.getElementById("otp_step2").classList.remove("hidden");
+  setStatus("OTP sent to Telegram.");
+}
+
+async function confirmOtp() {
+  const res = await fetch("/api/accounts/sign-in", {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      login_id: pendingLoginId,
+      code: document.getElementById("otp_code").value,
+      password: document.getElementById("otp_2fa").value
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) return setStatus(data.detail || "Sign-in failed");
+  await loadAccounts();
+  setStatus("Added account: " + data.label);
+}
+
+async function addSessionAccount() {
+  const res = await fetch("/api/accounts/add-session", {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      label: document.getElementById("str_label").value,
+      api_id: Number(document.getElementById("str_api_id").value),
+      api_hash: document.getElementById("str_api_hash").value,
+      session: document.getElementById("str_session").value
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) return setStatus(data.detail || "Failed to add account");
+  await loadAccounts();
+  setStatus("Saved account: " + data.label);
+}
+
+async function logoutSelectedAccount() {
+  const id = document.getElementById("acc_select").value;
+  if (!id) return;
+  const res = await fetch(`/api/accounts/${id}`, { method: "DELETE", headers: authHeaders() });
+  if (res.ok) {
+    await loadAccounts();
+    setStatus("Logged out selected account.");
+  }
+}
+
+async function loadGroups() {
+  const accId = document.getElementById("acc_select").value;
+  if (!accId) return setStatus("Add or select an account first.");
+  setStatus("Loading groups...");
+  const res = await fetch(`/api/groups/${accId}`, { headers: authHeaders() });
+  const data = await res.json();
+  if (!res.ok) return setStatus(data.detail || "Failed to load groups");
+  const box = document.getElementById("groups_box");
+  box.innerHTML = data.groups.map(g =>
+    `<div class="grp-row"><input type="checkbox" class="grp-chk" value="${g.id}" data-hash="${g.access_hash ?? ""}" data-title="${encodeURIComponent(g.title)}"><span>${g.title}</span></div>`
+  ).join("");
+  box.classList.remove("hidden");
+
+  const exSel = document.getElementById("exclude_group_select");
+  exSel.innerHTML = `<option value="">Exclude group members: None</option>` + data.groups.map(g =>
+    `<option value="${g.id}" data-hash="${g.access_hash ?? ""}">${g.title}</option>`
+  ).join("");
+  setStatus(`Loaded ${data.groups.length} groups.`);
+}
+
+async function runScrape() {
+  const accId = document.getElementById("acc_select").value;
+  const groups = Array.from(document.querySelectorAll(".grp-chk:checked")).map(c => ({
+    id: Number(c.value),
+    access_hash: c.dataset.hash ? Number(c.dataset.hash) : null,
+    title: decodeURIComponent(c.dataset.title || "")
+  }));
+  if (!groups.length) return setStatus("Select at least one group.");
+  const days = Math.max(1, Number(document.getElementById("days_input").value) || 2);
+  const exSel = document.getElementById("exclude_group_select");
+  const exOpt = exSel.selectedOptions[0];
+  setStatus("Scraping... please wait.");
+  const res = await fetch("/api/scrape", {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      account_id: accId,
+      groups,
+      days,
+      save_name: document.getElementById("save_name").value,
+      exclude_group_id: exSel.value ? Number(exSel.value) : null,
+      exclude_group_hash: exOpt && exOpt.dataset.hash ? Number(exOpt.dataset.hash) : null,
+      exclude_group_title: exOpt ? exOpt.textContent : "",
+      scrape_exclude_if_missing: document.getElementById("scrape_exclude_missing").checked
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) return setStatus(data.detail || "Scrape failed");
+  currentSaveId = data.save_id;
+  currentSections = data.sections;
+  shortlistIds = new Set(data.shortlist_ids || []);
+  renderSections();
+  await loadSaves();
+  setStatus(`Saved "${data.title}" | Excluded=${data.excluded_count} | Errors=${(data.errors||[]).length}`);
+}
+
+async function loadSaves() {
+  const res = await fetch("/api/saves", { headers: authHeaders() });
+  const data = await res.json();
+  const box = document.getElementById("saves_list");
+  box.innerHTML = (data.saves || []).map(s => `
+    <div class="save-item">
+      <div><b>${s.title}</b> (${s.total} users)</div>
+      <div class="row">
+        <button onclick="openSave('${s.id}')">Open</button>
+        <button class="red" onclick="deleteSave('${s.id}')">Delete</button>
+      </div>
+    </div>
+  `).join("") || "No saved lists yet.";
+}
+
+async function openSave(saveId) {
+  const res = await fetch(`/api/saves/${saveId}`, { headers: authHeaders() });
+  const data = await res.json();
+  if (!res.ok) return;
+  currentSaveId = data.id;
+  currentSections = data.sections;
+  shortlistIds = new Set(data.shortlist_ids || []);
+  renderSections();
+  setStatus(`Opened "${data.title}"`);
+}
+
+async function deleteSave(saveId) {
+  await fetch(`/api/saves/${saveId}`, { method: "DELETE", headers: authHeaders() });
+  if (currentSaveId === saveId) {
+    currentSaveId = "";
+    currentSections = { all: [], premium: [], usernames: [], ids_only: [], shortlist: [] };
+    renderSections();
+  }
+  await loadSaves();
+}
+
+function switchTab(tab, btn) {
+  activeTab = tab;
+  document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  renderUsers();
+}
+
+function renderSections() {
+  for (const k of ["all", "premium", "usernames", "ids_only", "shortlist"]) {
+    document.getElementById("c_" + k).innerText = (currentSections[k] || []).length;
+  }
+  renderUsers();
+}
+
+function renderUsers() {
+  const list = currentSections[activeTab] || [];
+  const box = document.getElementById("users_list");
+  box.innerHTML = "";
+  list.forEach((u, i) => {
+    const link = u.username ? `tg://resolve?domain=${u.username}` : `tg://openmessage?user_id=${u.id}`;
+    const label = u.username ? `@${u.username}` : u.name;
+    const a = document.createElement("a");
+    a.className = "user-btn" + (u.is_premium ? " premium" : "");
+    a.href = "javascript:void(0)";
+    a.innerHTML = `<span>${i+1}.</span><span class="user-title">${label}${u.is_premium ? " 👑" : ""}</span><span>${u.time_ago || ""}</span>`;
+    a.onclick = () => {
+      a.classList.add("clicked");
+      const msg = document.getElementById("auto_rotate").checked && messages.length ? messages[i % messages.length] : (messages[0] || "");
+      navigator.clipboard?.writeText(msg).catch(() => {});
+      window.location.href = link;
+    };
+    const star = document.createElement("button");
+    star.textContent = shortlistIds.has(u.id) ? "★" : "☆";
+    star.onclick = (e) => {
+      e.stopPropagation();
+      if (shortlistIds.has(u.id)) shortlistIds.delete(u.id);
+      else shortlistIds.add(u.id);
+      currentSections.shortlist = (currentSections.all || []).filter(x => shortlistIds.has(x.id));
+      renderSections();
+    };
+    a.appendChild(star);
+    box.appendChild(a);
+  });
+}
+
+async function saveShortlistAsNewArchive() {
+  if (!currentSaveId) return setStatus("Open a saved scrape first.");
+  const res = await fetch("/api/saves/shortlist-copy", {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      source_save_id: currentSaveId,
+      section: activeTab,
+      user_ids: Array.from(shortlistIds)
+    })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    await loadSaves();
+    setStatus(`Saved shortlist file "${data.title}" (${data.total} users).`);
+  }
+}
+
+async function removeFilteredUsers() {
+  if (!currentSaveId) return setStatus("Open a saved scrape first.");
+  const ids = (currentSections[activeTab] || []).map(u => u.id);
+  const res = await fetch(`/api/saves/${currentSaveId}/remove-filtered`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ section: activeTab, remove_ids: ids })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    currentSections = data.sections;
+    renderSections();
+    await loadSaves();
+    setStatus(`Removed filtered users. Remaining: ${data.remaining}`);
+  }
+}
+
+async function downloadCurrentHtml() {
+  if (!currentSaveId) return setStatus("Open a saved scrape first.");
+  const res = await fetch(`/api/saves/${currentSaveId}/download-html?section=${activeTab}`, {
+    headers: { "Authorization": "Bearer " + token }
+  });
+  if (!res.ok) return setStatus("Download failed.");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `tg_${activeTab}.html`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function addMessage() {
+  const v = document.getElementById("msg_input").value.trim();
+  if (!v) return;
+  messages.push(v);
+  localStorage.setItem("tg_msgs", JSON.stringify(messages));
+  document.getElementById("msg_input").value = "";
+  renderMessages();
+}
+
+function renderMessages() {
+  document.getElementById("msgs_list").innerHTML = messages.map((m, i) =>
+    `<span>${m} <button onclick="messages.splice(${i},1);localStorage.setItem('tg_msgs',JSON.stringify(messages));renderMessages();">×</button></span>`
+  ).join(" ");
+}
+
+function setStatus(msg) {
+  document.getElementById("status").innerText = msg;
+}
+
+initAuth();
+</script>
+</body>
+</html>
